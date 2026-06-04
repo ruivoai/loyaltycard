@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Coffee Ministry Loyalty</title>
+    <link rel="stylesheet" href="src/styles.css" />
+  </head>
+  <body>
+    <main class="app-shell">
+      <section class="hero">
+        <div>
+          <p class="eyebrow">Coffee Ministry loyalty app</p>
+          <h1>Digital stamps, customer QR cards, branch reports.</h1>
+          <p class="hero-copy">Register customers, let staff scan the unique customer QR code, and automatically award a free coffee after 10 verified stamps.</p>
+        </div>
+        <div class="hero-card">
+          <span class="coffee-icon">☕</span>
+          <strong>10 scans = free coffee</strong>
+          <span>Multi-branch staff controls and reporting included.</span>
+        </div>
+        <nav class="role-tabs" aria-label="Choose portal">
+          <button type="button" data-role="customer" class="active">Customer</button>
+          <button type="button" data-role="staff">Staff</button>
+          <button type="button" data-role="admin">Admin</button>
+          <button type="button" id="logoutButton" class="logout hidden">↩ Logout</button>
+        </nav>
+      </section>
+      <section id="view"></section>
+    </main>
+    <script src="src/app.js"></script>
+  </body>
+</html>
