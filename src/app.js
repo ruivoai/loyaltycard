@@ -1,350 +1,221 @@
-const STAMPS_REQUIRED = 10;
-const branches = ['Malvern East', 'Richmond', 'Southbank', 'Carlton'];
-const stampSigns = ['☕', '✦', '✓', '★', 'CM'];
-const state = {
-  role: 'customer',
-  user: null,
-  customers: [
-    {
-      id: 'cm-42891',
-      name: 'Sam Rivera',
-      email: 'sam@example.com',
-      phone: '0421 628 759',
-      qrToken: 'CM-CUSTOMER-cm-42891',
-      rewards: 0,
-      stamps: [
-        { sign: '☕', branch: 'Malvern East', staff: 'Ava Chen', date: '2026-06-01' },
-        { sign: '✦', branch: 'Richmond', staff: 'Noah Patel', date: '2026-06-02' },
-        { sign: '☕', branch: 'Malvern East', staff: 'Ava Chen', date: '2026-06-03' },
-        { sign: '✓', branch: 'Southbank', staff: 'Mia Jones', date: '2026-06-04' },
-        { sign: '★', branch: 'Carlton', staff: 'Leo Smith', date: '2026-06-04' },
-        { sign: 'CM', branch: 'Malvern East', staff: 'Ava Chen', date: '2026-06-04' },
-      ],
-    },
-  ],
-  staff: [
-    { id: 's-101', name: 'Ava Chen', email: 'ava@coffeeministry.local', branch: 'Malvern East', active: true, sign: '☕' },
-    { id: 's-102', name: 'Noah Patel', email: 'noah@coffeeministry.local', branch: 'Richmond', active: true, sign: '✦' },
-    { id: 's-103', name: 'Mia Jones', email: 'mia@coffeeministry.local', branch: 'Southbank', active: false, sign: '✓' },
-  ],
-  transactions: [
-    { id: 't-1', customer: 'Sam Rivera', branch: 'Malvern East', staff: 'Ava Chen', type: 'stamp', date: '2026-06-01' },
-    { id: 't-2', customer: 'Sam Rivera', branch: 'Richmond', staff: 'Noah Patel', type: 'stamp', date: '2026-06-02' },
-    { id: 't-3', customer: 'Jess Wong', branch: 'Malvern East', staff: 'Ava Chen', type: 'reward', date: '2026-06-03' },
+const BRANCHES = ['Malvern East', 'Chadstone', 'Carnegie', 'Glen Waverley'];
+const REWARD_STAMPS = 10;
+const STORAGE_KEY = 'coffee-ministry-loyalty-state-v1';
+
+const defaultState = {
+  customers: [{ id: 'CM-1001', name: 'Mia Chen', email: 'mia@example.com', phone: '0400 123 456', password: 'coffee123', stamps: 7, rewards: 0, branch: 'Malvern East', joinedAt: '2026-05-20' }],
+  staff: [{ id: 'ST-001', name: 'Alex Staff', email: 'staff@coffeeministry.local', password: 'staff123', branch: 'Malvern East', active: true }],
+  admins: [{ email: 'admin@coffeeministry.local', password: 'admin123', name: 'Coffee Ministry Admin' }],
+  scans: [
+    { id: 'SC-001', customerId: 'CM-1001', staffId: 'ST-001', branch: 'Malvern East', type: 'stamp', date: '2026-06-01T09:10:00.000Z' },
+    { id: 'SC-002', customerId: 'CM-1001', staffId: 'ST-001', branch: 'Malvern East', type: 'stamp', date: '2026-06-02T10:25:00.000Z' },
   ],
 };
 
-const view = document.querySelector('#view');
-const roleButtons = document.querySelectorAll('[data-role]');
-const logoutButton = document.querySelector('#logoutButton');
+let state = loadState();
+let session = null;
+let authTab = 'customer';
+let customerMode = 'register';
+let notice = '';
 
-roleButtons.forEach((button) => {
-  button.addEventListener('click', () => {
-    state.role = button.dataset.role;
-    state.user = null;
-    render();
-  });
-});
-logoutButton.addEventListener('click', () => {
-  state.user = null;
-  render();
-});
+function loadState() {
+  try {
+    return JSON.parse(localStorage.getItem(STORAGE_KEY)) || defaultState;
+  } catch (error) {
+    return defaultState;
+  }
+}
 
-function escapeHtml(value) {
-  return String(value).replace(/[&<>'"]/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#039;', '"': '&quot;' }[character]));
+function saveState() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+}
+
+function createId(prefix) {
+  return `${prefix}-${Math.random().toString(36).slice(2, 6).toUpperCase()}${Date.now().toString().slice(-4)}`;
+}
+
+function icon(name) {
+  const icons = { coffee: '☕', user: '👤', staff: '🏪', admin: '🛡️', qr: '▦', stamp: '●', report: '📊', camera: '📷', gift: '🎁', branch: '🏢', plus: '+', logout: '↪', ban: '⊘' };
+  return `<span class="icon">${icons[name] || '•'}</span>`;
+}
+
+function escapeHtml(value = '') {
+  return String(value).replace(/[&<>"]/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[character]));
+}
+
+function branchesOptions(selected) {
+  return BRANCHES.map((branch) => `<option ${branch === selected ? 'selected' : ''}>${branch}</option>`).join('');
+}
+
+function qrArtwork(value) {
+  const chars = value.split('').map((char) => char.charCodeAt(0));
+  const cells = Array.from({ length: 121 }, (_, index) => {
+    const seed = chars[index % chars.length] || 17;
+    const row = Math.floor(index / 11);
+    const col = index % 11;
+    const finder = (row < 3 && col < 3) || (row < 3 && col > 7) || (row > 7 && col < 3);
+    return `<span class="${finder || ((seed * (index + 3) + row * 11 + col * 7) % 5 < 2) ? 'active' : ''}"></span>`;
+  }).join('');
+  return `<div class="qr" aria-label="Unique customer QR code ${escapeHtml(value)}"><div class="qr-grid">${cells}</div><strong>${escapeHtml(value)}</strong><small>Scan or enter this code at the counter</small></div>`;
 }
 
 function render() {
-  roleButtons.forEach((button) => button.classList.toggle('active', button.dataset.role === state.role));
-  logoutButton.classList.toggle('hidden', !state.user);
-
-  if (!state.user && state.role === 'customer') renderCustomerAuth();
-  if (!state.user && state.role === 'staff') renderStaffAuth();
-  if (!state.user && state.role === 'admin') renderAdminLogin();
-  if (state.user?.role === 'customer') renderCustomerDashboard();
-  if (state.user?.role === 'staff') renderStaffDashboard();
-  if (state.user?.role === 'admin') renderAdminDashboard();
+  document.getElementById('app').innerHTML = `
+    <header class="hero">
+      <div><span class="eyebrow">${icon('coffee')} Coffee Ministry</span><h1>Digital loyalty card for every branch.</h1><p>Customers register, log in, show a unique QR code, and earn a signed stamp every time staff scan them. Ten stamps unlock a free coffee.</p></div>
+      <div class="hero-card"><div class="mini-card front">COFFEE MINISTRY</div><div class="mini-card back">${Array.from({ length: 10 }, (_, i) => `<span>${i === 9 ? 'FREE' : '✓'}</span>`).join('')}</div></div>
+    </header>
+    ${notice ? `<div class="notice">✓ ${escapeHtml(notice)}</div>` : ''}
+    ${session ? dashboard() : authScreen()}`;
 }
 
-function renderCustomerAuth(message = '') {
-  const demoCustomer = state.customers[0];
-  view.innerHTML = `
-    <section class="panel two-column">
-      <form id="registerCustomerForm">
-        <h2>＋ Customer registration</h2>
-        <p>Registration is required before a customer can log in and receive a QR loyalty card.</p>
-        <label>Name<input name="name" required placeholder="Customer name" /></label>
-        <label>Email<input name="email" type="email" required placeholder="name@example.com" /></label>
-        <label>Phone<input name="phone" required placeholder="0421 628 759" /></label>
-        <button type="submit">Register & open stamp card</button>
-      </form>
-      <form id="customerLoginForm">
-        <h2>◎ Customer login</h2>
-        <p>Demo account: <strong>${escapeHtml(demoCustomer.email)}</strong></p>
-        <label>Email<input name="email" type="email" required value="${escapeHtml(demoCustomer.email)}" /></label>
-        <button type="submit">Login to loyalty card</button>
-        ${message ? `<p class="alert error">${escapeHtml(message)}</p>` : ''}
-      </form>
-    </section>`;
-  document.querySelector('#registerCustomerForm').addEventListener('submit', registerCustomer);
-  document.querySelector('#customerLoginForm').addEventListener('submit', loginCustomer);
+function authScreen() {
+  return `<div class="auth-shell"><nav class="tabs" aria-label="Login areas">${['customer', 'staff', 'admin'].map((tab) => `<button data-tab="${tab}" class="${authTab === tab ? 'selected' : ''}">${tab}</button>`).join('')}</nav>${authTab === 'customer' ? customerAuth() : roleLogin(authTab)}</div>`;
 }
 
-function registerCustomer(event) {
-  event.preventDefault();
-  const form = new FormData(event.currentTarget);
-  const id = `cm-${Math.floor(10000 + Math.random() * 89999)}`;
-  state.customers.push({
-    id,
-    name: form.get('name'),
-    email: form.get('email'),
-    phone: form.get('phone'),
-    qrToken: `CM-CUSTOMER-${id}`,
-    stamps: [],
-    rewards: 0,
-  });
-  state.user = { role: 'customer', id };
+function customerAuth() {
+  if (customerMode === 'login') return loginCard('Customer access', 'Registration is required before customers can log in.', 'user', `<div class="segmented"><button data-mode="register">Register</button><button class="selected" data-mode="login">Login</button></div>${loginForm('customer', 'mia@example.com / coffee123')}`);
+  return loginCard('Customer access', 'Registration is required before customers can log in.', 'user', `
+    <div class="segmented"><button class="selected" data-mode="register">Register</button><button data-mode="login">Login</button></div>
+    <form id="register-customer">
+      <input required name="name" placeholder="Full name" />
+      <input required name="email" type="email" placeholder="Email" />
+      <input required name="phone" placeholder="Phone" />
+      <input required minlength="6" name="password" type="password" placeholder="Password" />
+      <select name="branch">${branchesOptions(BRANCHES[0])}</select>
+      <button class="primary" type="submit">Create loyalty account</button>
+    </form>`);
+}
+
+function roleLogin(role) {
+  const details = {
+    staff: ['Staff login', 'Scan customer QR codes and issue branch stamps.', 'staff', 'staff@coffeeministry.local / staff123'],
+    admin: ['Admin login', 'Register staff, revoke access, and view branch reports.', 'admin', 'admin@coffeeministry.local / admin123'],
+  }[role];
+  return loginCard(details[0], details[1], details[2], loginForm(role, details[3]));
+}
+
+function loginCard(title, subtitle, iconName, content) {
+  return `<section class="login-card"><div class="login-icon">${icon(iconName)}</div><h2>${title}</h2><p>${subtitle}</p>${content}</section>`;
+}
+
+function loginForm(role, demo) {
+  return `<form data-login="${role}"><input required name="email" type="email" placeholder="Email" /><input required name="password" type="password" placeholder="Password" /><button class="primary" type="submit">Login</button><small class="demo">Demo: ${demo}</small></form>`;
+}
+
+function dashboard() {
+  if (session.role === 'customer') return customerDashboard(state.customers.find((customer) => customer.id === session.id));
+  if (session.role === 'staff') return staffDashboard(state.staff.find((staff) => staff.id === session.id));
+  return adminDashboard();
+}
+
+function topBar(title, subtitle) {
+  return `<div class="topbar"><div><h2>${escapeHtml(title)}</h2><p>${escapeHtml(subtitle)}</p></div><button class="ghost" data-action="logout">${icon('logout')} Logout</button></div>`;
+}
+
+function customerDashboard(customer) {
+  const stamps = Array.from({ length: REWARD_STAMPS }, (_, index) => `<div class="stamp ${index < customer.stamps ? 'filled' : ''}">${index < customer.stamps ? 'CM' : index + 1}</div>`).join('');
+  const activity = state.scans.filter((scan) => scan.customerId === customer.id).slice(0, 5).map((scan) => `<div><span>${scan.type === 'reward' ? 'Free coffee unlocked' : 'Stamp added'}</span><small>${scan.branch} · ${new Date(scan.date).toLocaleString()}</small></div>`).join('') || '<p>No scans yet.</p>';
+  return `<section class="dashboard">${topBar(`Welcome, ${customer.name}`, `${customer.branch} branch · ${customer.stamps}/${REWARD_STAMPS} stamps`)}<div class="grid two"><article class="panel stamp-panel"><div class="panel-title">${icon('stamp')} Stamp card</div><div class="stamp-grid">${stamps}</div><div class="reward-banner">${icon('gift')} ${customer.rewards} free coffee reward${customer.rewards === 1 ? '' : 's'} earned</div></article><article class="panel qr-panel"><div class="panel-title">${icon('qr')} Your unique QR code</div>${qrArtwork(customer.id)}</article></div><article class="panel"><div class="panel-title">${icon('report')} Recent activity</div><div class="activity-list">${activity}</div></article></section>`;
+}
+
+function staffDashboard(staff) {
+  const firstCustomer = state.customers[0]?.id || '';
+  return `<section class="dashboard">${topBar(`Staff: ${staff.name}`, `${staff.branch} branch scanner`)}<div class="grid two"><article class="panel scanner"><div class="panel-title">${icon('camera')} Scan customer QR</div><div class="camera-box">${icon('qr')}<span>Camera scanner placeholder</span></div><p>Use the customer QR code value below for this prototype. In production this screen can connect to the device camera.</p><input id="scan-code" placeholder="Customer QR code e.g. CM-1001" value="${firstCustomer}" /><button class="primary" data-action="scan">Scan & stamp</button></article><article class="panel" id="customer-found">${customerFound(firstCustomer)}</article></div></section>`;
+}
+
+function customerFound(code) {
+  const customer = state.customers.find((item) => item.id === code.trim());
+  if (!customer) return `<div class="panel-title">${icon('user')} Customer found</div><p>No active customer found for that QR code.</p>`;
+  return `<div class="panel-title">${icon('user')} Customer found</div><div class="customer-found"><h3>${escapeHtml(customer.name)}</h3><p>${customer.id}</p><div class="progress"><span style="width:${(customer.stamps / REWARD_STAMPS) * 100}%"></span></div><strong>${customer.stamps}/${REWARD_STAMPS} stamps</strong>${customer.stamps === REWARD_STAMPS - 1 ? `<div class="reward-banner">${icon('gift')} Next scan gives a free coffee</div>` : ''}</div>`;
+}
+
+function adminDashboard() {
+  const staffRows = state.staff.map((member) => `<div><span><strong>${escapeHtml(member.name)}</strong><small>${escapeHtml(member.email)} · ${member.branch}</small></span><button class="${member.active ? 'danger' : 'ghost'}" data-toggle-staff="${member.id}">${member.active ? icon('ban') + ' Revoke' : '✓ Restore'}</button></div>`).join('');
+  const reports = BRANCHES.map((branch) => {
+    const branchScans = state.scans.filter((scan) => scan.branch === branch);
+    const values = { Customers: state.customers.filter((customer) => customer.branch === branch).length, Stamps: branchScans.filter((scan) => scan.type === 'stamp').length, 'Free coffees': branchScans.filter((scan) => scan.type === 'reward').length, 'Active staff': state.staff.filter((staff) => staff.branch === branch && staff.active).length };
+    return `<div class="report-card"><h3>${branch}</h3><dl>${Object.entries(values).map(([key, value]) => `<dt>${key}</dt><dd>${value}</dd>`).join('')}</dl></div>`;
+  }).join('');
+  return `<section class="dashboard">${topBar('Admin console', 'Manage multi-branch staff access and reporting')}<div class="grid two"><article class="panel"><div class="panel-title">${icon('plus')} Register staff login</div><form id="create-staff"><input required name="name" placeholder="Staff name" /><input required name="email" type="email" placeholder="Staff email" /><input required minlength="6" name="password" type="password" placeholder="Temporary password" /><select name="branch">${branchesOptions(BRANCHES[0])}</select><button class="primary" type="submit">Create staff</button></form></article><article class="panel"><div class="panel-title">${icon('branch')} Staff access</div><div class="staff-list">${staffRows}</div></article></div><article class="panel"><div class="panel-title">${icon('report')} Branch reports</div><div class="report-grid">${reports}</div></article></section>`;
+}
+
+function login(role, email, password) {
+  const collection = role === 'customer' ? state.customers : role === 'staff' ? state.staff : state.admins;
+  const user = collection.find((item) => item.email.toLowerCase() === email.toLowerCase() && item.password === password);
+  if (!user) return setNotice('Login failed. Check the demo credentials or register as a customer.');
+  if (role === 'staff' && !user.active) return setNotice('This staff login has been revoked by admin.');
+  notice = '';
+  session = { role, id: user.id || user.email };
   render();
 }
 
-function loginCustomer(event) {
+function setNotice(message) {
+  notice = message;
+  render();
+}
+
+function formValues(form) {
+  return Object.fromEntries(new FormData(form).entries());
+}
+
+document.addEventListener('submit', (event) => {
   event.preventDefault();
-  const email = new FormData(event.currentTarget).get('email').toLowerCase();
-  const customer = state.customers.find((item) => item.email.toLowerCase() === email);
-  if (!customer) {
-    renderCustomerAuth('No registered customer found for that email.');
-    return;
+  const form = event.target;
+  if (form.dataset.login) {
+    const values = formValues(form);
+    login(form.dataset.login, values.email, values.password);
   }
-  state.user = { role: 'customer', id: customer.id };
-  render();
-}
-
-function renderStaffAuth(message = '') {
-  const activeStaff = state.staff.find((member) => member.active);
-  view.innerHTML = `
-    <section class="panel auth-card">
-      <h2>▣ Staff login</h2>
-      <p>Only active staff can access QR scanning. Demo active ID: <strong>${escapeHtml(activeStaff.id)}</strong></p>
-      <form id="staffLoginForm">
-        <label>Staff ID<input name="staffId" required value="${escapeHtml(activeStaff.id)}" /></label>
-        <button type="submit">Open scanner</button>
-      </form>
-      ${message ? `<p class="alert error">${escapeHtml(message)}</p>` : ''}
-    </section>`;
-  document.querySelector('#staffLoginForm').addEventListener('submit', loginStaff);
-}
-
-function loginStaff(event) {
-  event.preventDefault();
-  const staffId = new FormData(event.currentTarget).get('staffId');
-  const member = state.staff.find((item) => item.id === staffId && item.active);
-  if (!member) {
-    renderStaffAuth('Staff login inactive or not found.');
-    return;
-  }
-  state.user = { role: 'staff', id: member.id };
-  render();
-}
-
-function renderAdminLogin() {
-  view.innerHTML = `
-    <section class="panel auth-card">
-      <h2>▤ Admin portal</h2>
-      <p>Demo admin access for branch reporting and staff management.</p>
-      <button type="button" id="adminLoginButton">Login as admin</button>
-    </section>`;
-  document.querySelector('#adminLoginButton').addEventListener('click', () => {
-    state.user = { role: 'admin', id: 'admin' };
+  if (form.id === 'register-customer') {
+    const values = formValues(form);
+    if (state.customers.some((customer) => customer.email.toLowerCase() === values.email.toLowerCase())) return setNotice('A customer already exists with this email.');
+    const customer = { id: createId('CM'), ...values, stamps: 0, rewards: 0, joinedAt: new Date().toISOString().slice(0, 10) };
+    state.customers.unshift(customer);
+    saveState();
+    notice = 'Registration complete. Your digital stamp card is ready.';
+    session = { role: 'customer', id: customer.id };
     render();
-  });
-}
-
-function renderCustomerDashboard() {
-  const customer = state.customers.find((item) => item.id === state.user.id);
-  const totalStamps = customer.stamps.length;
-  const filled = totalStamps % STAMPS_REQUIRED || (totalStamps ? STAMPS_REQUIRED : 0);
-  const currentCycle = filled === STAMPS_REQUIRED ? customer.stamps.slice(-STAMPS_REQUIRED) : customer.stamps.slice(-filled);
-  const remaining = STAMPS_REQUIRED - filled;
-  view.innerHTML = `
-    <section class="dashboard-grid">
-      <div class="panel loyalty-card">
-        <div class="card-header"><span>Coffee Ministry</span><span>✓</span></div>
-        <h2>${escapeHtml(customer.name)}'s stamp card</h2>
-        <div class="stamp-grid">
-          ${Array.from({ length: STAMPS_REQUIRED }, (_, index) => {
-            const stamp = currentCycle[index];
-            return `<div class="stamp ${stamp ? 'filled' : ''}" title="${stamp ? escapeHtml(`${stamp.branch} by ${stamp.staff}`) : 'Empty stamp'}">${escapeHtml(stamp?.sign || index + 1)}</div>`;
-          }).join('')}
-        </div>
-        <p class="reward-copy">${remaining === 0 ? 'Free coffee unlocked. Show staff to redeem.' : `${remaining} stamps until your next free coffee.`}</p>
-        <p>Rewards earned: <strong>${customer.rewards}</strong></p>
-      </div>
-      <div class="panel qr-panel">
-        <h2>▦ Unique customer QR</h2>
-        ${renderCssQr(customer.qrToken)}
-        <code>${escapeHtml(customer.qrToken)}</code>
-        <p>Staff scan this code to add a signed, branch-specific stamp.</p>
-      </div>
-    </section>`;
-}
-
-function renderStaffDashboard(result = null) {
-  const member = state.staff.find((item) => item.id === state.user.id);
-  const sampleQr = state.customers[0]?.qrToken || '';
-  view.innerHTML = `
-    <section class="panel scanner-panel">
-      <div class="scanner-heading">
-        <div>
-          <p class="eyebrow">${escapeHtml(member.branch)} branch</p>
-          <h2>⌗ Staff scanner</h2>
-          <p>Logged in as ${escapeHtml(member.name)}. Every scan applies your authorised sign: <strong>${escapeHtml(member.sign)}</strong></p>
-        </div>
-        <div class="staff-sign">${escapeHtml(member.sign)}</div>
-      </div>
-      <div class="camera-box">
-        <video id="cameraPreview" class="hidden" playsinline muted></video>
-        <button type="button" class="secondary" id="cameraScanButton">Use camera scanner</button>
-      </div>
-      <form id="scannerForm">
-        <label>Customer QR token<input name="qrToken" value="${escapeHtml(sampleQr)}" /></label>
-        <button type="submit">Scan and stamp card</button>
-      </form>
-      ${result ? `<p class="alert ${result.ok ? 'success' : 'error'}">${escapeHtml(result.message)}</p>` : ''}
-    </section>`;
-  document.querySelector('#scannerForm').addEventListener('submit', (event) => scanCustomer(event, member));
-  document.querySelector('#cameraScanButton').addEventListener('click', startCameraScanner);
-}
-
-async function startCameraScanner() {
-  const video = document.querySelector('#cameraPreview');
-  const tokenInput = document.querySelector('[name=\"qrToken\"]');
-  if (!('BarcodeDetector' in window) || !navigator.mediaDevices?.getUserMedia) {
-    renderStaffDashboard({ ok: false, message: 'Camera QR scanning is not available in this browser. Enter the QR token manually.' });
-    return;
   }
-  try {
-    video.classList.remove('hidden');
-    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
-    video.srcObject = stream;
-    await video.play();
-    const detector = new BarcodeDetector({ formats: ['qr_code'] });
-    const scanFrame = async () => {
-      const codes = await detector.detect(video);
-      if (codes.length) {
-        tokenInput.value = codes[0].rawValue;
-        stream.getTracks().forEach((track) => track.stop());
-        video.classList.add('hidden');
-        return;
-      }
-      requestAnimationFrame(scanFrame);
-    };
-    scanFrame();
-  } catch {
-    video.classList.add('hidden');
-    renderStaffDashboard({ ok: false, message: 'Unable to start the camera scanner. Enter the QR token manually.' });
+  if (form.id === 'create-staff') {
+    const values = formValues(form);
+    if (state.staff.some((staff) => staff.email.toLowerCase() === values.email.toLowerCase())) return setNotice('A staff login already exists with this email.');
+    state.staff.unshift({ id: createId('ST'), ...values, active: true });
+    saveState();
+    setNotice('Staff login created.');
   }
-}
+});
 
-function scanCustomer(event, member) {
-  event.preventDefault();
-  const qrToken = new FormData(event.currentTarget).get('qrToken').trim();
-  const customer = state.customers.find((item) => item.qrToken === qrToken);
-  if (!customer) {
-    renderStaffDashboard({ ok: false, message: 'QR code was not recognised. Ask customer to open their app QR.' });
-    return;
+document.addEventListener('click', (event) => {
+  const tab = event.target.closest('[data-tab]')?.dataset.tab;
+  if (tab) { authTab = tab; notice = ''; render(); }
+  const mode = event.target.closest('[data-mode]')?.dataset.mode;
+  if (mode) { customerMode = mode; render(); }
+  if (event.target.closest('[data-action="logout"]')) { session = null; render(); }
+  if (event.target.closest('[data-action="scan"]')) {
+    const staff = state.staff.find((member) => member.id === session.id);
+    const code = document.getElementById('scan-code').value.trim();
+    const customer = state.customers.find((item) => item.id === code);
+    if (!customer) return setNotice('Customer QR code not found.');
+    const completed = customer.stamps + 1 >= REWARD_STAMPS;
+    customer.stamps = completed ? 0 : customer.stamps + 1;
+    customer.rewards += completed ? 1 : 0;
+    customer.branch = staff.branch;
+    state.scans.unshift({ id: createId('SC'), customerId: customer.id, staffId: staff.id, branch: staff.branch, type: completed ? 'reward' : 'stamp', date: new Date().toISOString() });
+    saveState();
+    setNotice(completed ? '10 scans complete — offer this customer a FREE coffee.' : 'Stamp added with the Coffee Ministry sign.');
   }
-  const progress = customer.stamps.length % STAMPS_REQUIRED;
-  const completed = progress + 1 === STAMPS_REQUIRED;
-  const stamp = { sign: member.sign, branch: member.branch, staff: member.name, date: new Date().toISOString().slice(0, 10) };
-  customer.stamps.push(stamp);
-  if (completed) customer.rewards += 1;
-  state.transactions.unshift({ id: `t-${Date.now()}`, customer: customer.name, branch: member.branch, staff: member.name, type: completed ? 'reward' : 'stamp', date: stamp.date });
-  renderStaffDashboard({
-    ok: true,
-    message: completed ? `${customer.name} has 10 stamps. Offer one free coffee and start a new card.` : `${customer.name} stamped successfully. ${STAMPS_REQUIRED - progress - 1} stamps to free coffee.`,
-  });
-}
+  const staffId = event.target.closest('[data-toggle-staff]')?.dataset.toggleStaff;
+  if (staffId) {
+    state.staff = state.staff.map((member) => member.id === staffId ? { ...member, active: !member.active } : member);
+    saveState();
+    setNotice('Staff access updated.');
+  }
+});
 
-function renderAdminDashboard() {
-  view.innerHTML = `
-    <section class="admin-layout">
-      <div class="panel">
-        <h2>☷ Register staff login</h2>
-        <form id="addStaffForm">
-          <label>Name<input name="name" required placeholder="Staff name" /></label>
-          <label>Email<input name="email" type="email" required placeholder="staff@coffeeministry.local" /></label>
-          <label>Branch<select name="branch">${branches.map((branch) => `<option>${escapeHtml(branch)}</option>`).join('')}</select></label>
-          <label>Stamp sign<select name="sign">${stampSigns.map((sign) => `<option>${escapeHtml(sign)}</option>`).join('')}</select></label>
-          <button type="submit">Create staff login</button>
-        </form>
-      </div>
-      <div class="panel">
-        <h2>▣ Staff access</h2>
-        <div class="staff-list">
-          ${state.staff.map((member) => `
-            <article>
-              <div><strong>${escapeHtml(member.name)}</strong><span>${escapeHtml(member.id)} · ${escapeHtml(member.branch)} · ${escapeHtml(member.sign)}</span></div>
-              <button type="button" class="${member.active ? 'danger' : 'secondary'}" data-toggle-staff="${escapeHtml(member.id)}">${member.active ? '⊗ Revoke' : '✓ Restore'}</button>
-            </article>`).join('')}
-        </div>
-      </div>
-      <div class="panel report-panel">
-        <h2>⌂ Reports per shop</h2>
-        <label>Filter branch<select id="reportBranch"><option>All branches</option>${branches.map((branch) => `<option>${escapeHtml(branch)}</option>`).join('')}</select></label>
-        <div id="reportContent"></div>
-      </div>
-    </section>`;
-  document.querySelector('#addStaffForm').addEventListener('submit', addStaff);
-  document.querySelectorAll('[data-toggle-staff]').forEach((button) => button.addEventListener('click', () => toggleStaff(button.dataset.toggleStaff)));
-  document.querySelector('#reportBranch').addEventListener('change', renderReportContent);
-  renderReportContent();
-}
-
-function addStaff(event) {
-  event.preventDefault();
-  const form = new FormData(event.currentTarget);
-  state.staff.push({
-    id: `s-${Math.floor(200 + Math.random() * 700)}`,
-    name: form.get('name'),
-    email: form.get('email'),
-    branch: form.get('branch'),
-    sign: form.get('sign'),
-    active: true,
-  });
-  renderAdminDashboard();
-}
-
-function toggleStaff(staffId) {
-  const member = state.staff.find((item) => item.id === staffId);
-  member.active = !member.active;
-  renderAdminDashboard();
-}
-
-function renderReportContent() {
-  const selectedBranch = document.querySelector('#reportBranch').value;
-  const reportRows = selectedBranch === 'All branches' ? state.transactions : state.transactions.filter((item) => item.branch === selectedBranch);
-  const totals = branches.map((branch) => ({
-    branch,
-    stamps: state.transactions.filter((item) => item.branch === branch && item.type === 'stamp').length,
-    rewards: state.transactions.filter((item) => item.branch === branch && item.type === 'reward').length,
-  }));
-  document.querySelector('#reportContent').innerHTML = `
-    <div class="branch-cards">
-      ${totals.map((item) => `<div><strong>${escapeHtml(item.branch)}</strong><span>${item.stamps} stamps</span><span>${item.rewards} free coffees</span></div>`).join('')}
-    </div>
-    <table>
-      <thead><tr><th>Date</th><th>Branch</th><th>Customer</th><th>Staff</th><th>Type</th></tr></thead>
-      <tbody>${reportRows.map((row) => `<tr><td>${escapeHtml(row.date)}</td><td>${escapeHtml(row.branch)}</td><td>${escapeHtml(row.customer)}</td><td>${escapeHtml(row.staff)}</td><td>${escapeHtml(row.type)}</td></tr>`).join('')}</tbody>
-    </table>`;
-}
-
-function renderCssQr(value) {
-  const bits = Array.from({ length: 121 }, (_, index) => {
-    const code = value.charCodeAt(index % value.length);
-    return (code + index * 7) % 3 !== 0;
-  });
-  [0, 1, 2, 11, 22, 99, 110, 120].forEach((index) => { bits[index] = true; });
-  return `<div class="css-qr" aria-label="QR code for ${escapeHtml(value)}">${bits.map((bit) => `<span class="${bit ? 'dark' : ''}"></span>`).join('')}</div>`;
-}
+document.addEventListener('input', (event) => {
+  if (event.target.id === 'scan-code') {
+    document.getElementById('customer-found').innerHTML = customerFound(event.target.value);
+  }
+});
 
 render();
