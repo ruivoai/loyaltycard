@@ -1,0 +1,10 @@
+{
+  "name": "coffee-ministry-loyalty",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Coffee Ministry loyalty web app prototype with customer, staff and admin workflows.",
+  "scripts": {
+    "start": "python3 -m http.server 4173",
+    "test": "node --check src/app.js"
+  }
+}
